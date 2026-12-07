@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "scope": "Only the listed independently sourced public-domain editions. No book transcriptions.",
+  "pieces": [
+    {
+      "id": "pd-tarrega-adelita",
+      "title": "Adelita",
+      "composer": "Francisco Tárrega (1852–1909)",
+      "arranger": "J. J. Olson",
+      "maintainer": "Jeffrey Olson",
+      "mutopiaId": 2102,
+      "editionDate": "2016-01-24",
+      "sourceEdition": "Valencia: Antich y Tena, n.d. Plate A.y.T. 361",
+      "rightsStatus": "public-domain",
+      "rightsEvidence": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2102",
+      "dedicationExplanation": "https://www.mutopiaproject.org/legal.html",
+      "checkedOn": "2026-12-06",
+      "basis": "Historical composition by a composer who died in 1909; Mutopia explicitly marks this arrangement and typesetting Public Domain, under its contributor dedication policy.",
+      "adaptations": "Pitches and regular note starts checked against the source MIDI. Grace notes use the player’s timing approximation. Position and barre directions, expressive dynamics and slides are omitted in this practice edition; consult the original edition. D.S. al Fine is expanded as a return to the beginning because no segno is marked.",
+      "files": {
+        "sources/adelita-duo.ly": {
+          "url": "https://www.mutopiaproject.org/ftp/TarregaF/adelita-duo/adelita-duo.ly",
+          "sha256": "55af78f07e30afa62b5679e5edf4d4460d94e17a57570f8ce3d8d0e01c2c19e2"
+        },
+        "sources/adelita-duo.mid": {
+          "url": "https://www.mutopiaproject.org/ftp/TarregaF/adelita-duo/adelita-duo.mid",
+          "sha256": "9e051884171ac22a213852d99fa31ca3ee208391ca13b16b81d48b53cfbbdcf5"
+        },
+        "scores/adelita.musicxml": {
+          "sha256": "cabb7ac4d048c8b4c18368b92f3832d78d782ba1b7900eb71a3f756819de1acb"
+        }
+      }
+    },
+    {
+      "id": "pd-tarrega-lagrima",
+      "title": "Lágrima",
+      "composer": "Francisco Tárrega (1852–1909)",
+      "arranger": "J. J. Olson",
+      "maintainer": "Jeffrey Olson",
+      "mutopiaId": 2103,
+      "editionDate": "2016-01-24",
+      "sourceEdition": "Madrid: Ildefonso Alier, n.d. Plate 5230 A",
+      "rightsStatus": "public-domain",
+      "rightsEvidence": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2103",
+      "dedicationExplanation": "https://www.mutopiaproject.org/legal.html",
+      "checkedOn": "2026-12-06",
+      "basis": "Historical composition by a composer who died in 1909; Mutopia explicitly marks this arrangement and typesetting Public Domain, under its contributor dedication policy.",
+      "adaptations": "Pitches and regular note starts checked against the source MIDI. Grace notes use the player’s timing approximation. Position and barre directions, expressive dynamics and slides are omitted in this practice edition; consult the original edition. D.S. al Fine is expanded as a return to the beginning because no segno is marked.",
+      "files": {
+        "sources/lagrima-duo.ly": {
+          "url": "https://www.mutopiaproject.org/ftp/TarregaF/lagrima-duo/lagrima-duo.ly",
+          "sha256": "42034a822738a0bd1b57063c194590df6f58a803d4e14905524f43abeba496a0"
+        },
+        "sources/lagrima-duo.mid": {
+          "url": "https://www.mutopiaproject.org/ftp/TarregaF/lagrima-duo/lagrima-duo.mid",
+          "sha256": "3dc625ce466352f722c1b076835773f6f25e73d83d41f83bd6eb98232470f1b1"
+        },
+        "scores/lagrima.musicxml": {
+          "sha256": "e68ea8de8f3f0e87d78cb24c36e80e6d50172e853b6db9ba68c938faba615b48"
+        }
+      }
+    }
+  ]
+}

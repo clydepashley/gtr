@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#162c31">
+<title>LearningGuitar · Your practice room</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23172e32'/%3E%3Ctext x='32' y='47' text-anchor='middle' font-size='48' fill='%23e5b763'%3E%E2%99%AE%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=f28bc65e5f">
+</head>
+<body>
+<aside class="library">
+ <a class="brand" href="#" aria-label="LearningGuitar home"><span class="brand-mark" aria-hidden="true">♮</span><span>LearningGuitar<small>Your practice room</small></span></a>
+ <div class="library-heading"><h2>Exercise library</h2><span id="library-count">5</span></div>
+ <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find an exercise…" aria-label="Find an exercise"></label>
+ <details class="local-library"><summary>Your local libraries</summary><p>Import a LearningGuitar library file. Scores stay in this browser; nothing is uploaded. Keep your file as a backup.</p><button id="import-library" type="button">Import library</button><input id="library-file" type="file" accept=".json,.learningguitar.json,application/json" hidden><p id="import-status" role="status" aria-live="polite"></p><ul id="local-libraries"></ul></details><p class="chapter">YOUR MUSIC · BY CHAPTER</p>
+ <div class="chapter-actions" aria-label="Chapter controls"><button id="expand-chapters" type="button">Expand all</button><button id="collapse-chapters" type="button">Collapse all</button></div>
+ <nav id="exercise-list" aria-label="Exercises by chapter"></nav>
+ <p id="no-results" hidden>No matching exercises.</p>
+ <div class="library-footer"><span class="offline-icon" aria-hidden="true">◈</span> A quiet place to practise.<small>Works offline. Your settings stay here.</small></div>
+</aside>
+<main>
+ <header class="page-heading"><div><p class="eyebrow">A LITTLE PRACTICE, EVERY DAY</p><h1 id="exercise-title">Loading your music…</h1><p id="exercise-subtitle" class="subtitle"></p></div><div class="exercise-nav"><button id="previous" class="icon-button" aria-label="Previous exercise">‹</button><button id="next" class="icon-button" aria-label="Next exercise">›</button></div></header>
+ <div id="error" class="error" role="alert" hidden></div>
+ <section class="player" aria-label="Practice player">
+  <div class="transport-row"><div class="transport"><button id="play" class="play-button" aria-label="Play" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5v14l11-7z"/></svg></button><button id="restart" class="restart" aria-label="Restart exercise">↺</button><div class="play-status"><strong id="position">Ready when you are</strong><span id="pass-status">Four clicks, then begin.</span></div></div><div class="tempo"><label for="bpm">TEMPO</label><div class="tempo-value"><button id="slower" aria-label="Decrease tempo">−</button><input id="bpm" type="number" min="30" max="200" value="80" aria-label="Quarter notes per minute"><span>♩/min</span><button id="faster" aria-label="Increase tempo">+</button></div><input id="tempo-slider" type="range" min="30" max="200" value="80" aria-label="Tempo slider"></div></div>
+  <div class="beat-row"><div id="beat-lights" class="beat-lights" aria-label="Beat indicator"></div><div class="progress"><div id="progress-fill"></div></div><span id="elapsed">0:00</span></div>
+  <div class="track-row"><span class="track-label">PLAY ALONG WITH</span><div class="track-controls">
+   <div class="track"><label><input id="toggle-melody" type="checkbox"><span class="track-icon">♪</span><span id="melody-label">Main melody</span></label><input id="volume-melody" type="range" min="0" max="100" value="72" aria-label="Melody volume"></div>
+   <div class="track" id="bass-track"><label><input id="toggle-bass" type="checkbox" checked><span class="track-icon">♫</span><span id="bass-label">Bass line</span></label><input id="volume-bass" type="range" min="0" max="100" value="80" aria-label="Bass volume"></div>
+   <div class="track"><label><input id="toggle-click" type="checkbox" checked><span class="track-icon">♩</span>Metronome</label><input id="volume-click" type="range" min="0" max="100" value="55" aria-label="Metronome volume"></div>
+  </div></div>
+  <div class="practice-options"><label class="count-option"><input id="count-in" type="checkbox" checked> Count-in each pass</label><label>Repeat <select id="repeats" aria-label="Repeat"><option value="1">Once</option><option value="4">4 passes</option><option value="8" selected>8 passes</option><option value="0">Continuously</option></select></label><details id="section-options"><summary>Loop a section</summary><div class="section-panel"><label>First bar <input id="from-bar" type="number" min="1" value="1"></label><label>Last bar <input id="to-bar" type="number" min="1" value="8"></label><button id="whole-exercise">Whole exercise</button></div></details><button id="midi-download" class="text-button">Download MIDI</button></div>
+ </section>
+ <section class="score-section" aria-labelledby="score-heading"><div class="score-toolbar"><div><h2 id="score-heading">The music</h2><p id="score-help">Select a bar to start there.</p></div><fieldset class="fingering"><legend>Fingering</legend><div class="segmented"><label><input type="radio" name="fingering" value="none"><span>None</span></label><label><input type="radio" name="fingering" value="shifts"><span>Shifts (−)</span></label><label><input type="radio" name="fingering" value="all" checked><span>All</span></label></div></fieldset></div>
+ <div class="score-paper"><aside id="book-tempo" class="book-tempo" aria-labelledby="book-tempo-heading" hidden><h3 id="book-tempo-heading">Book tempo</h3><div id="book-tempo-entries"></div><p class="book-tempo-help">A reference for the finished piece. Choose your practice speed in the player.</p></aside><div id="score" aria-label="Musical notation"></div></div>
+ <div class="score-caption"><p id="exercise-tip"></p><a href="assets/exercises-without-fingerings.pdf" target="_blank" rel="noopener">Original print sheet · 115–119</a></div>
+ <details id="source-review" class="source-review"><summary id="source-review-label">Source and transcription notes</summary><p id="source-review-status"></p><ul id="source-review-issues"></ul><div id="source-links"></div></details>
+ </section>
+ <footer class="main-footer"><span>Take your time. Make every note count.</span><span><kbd>Space</kbd> play / pause</span></footer>
+</main>
+<script src="data/catalog.js?v=954aab86d0"></script><script src="assets/soundbank.js"></script><script src="audio.js?v=d953356663"></script><script src="midi.js?v=58fb74f83b"></script><script src="vendor/opensheetmusicdisplay.min.js"></script><script src="score.js?v=1549121110"></script><script src="playback-control.js?v=8abfa5e792"></script><script src="local-library.js"></script><script src="app.js?v=c9c1e80ceb"></script>
+</body></html>

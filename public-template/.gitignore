@@ -1,0 +1,13 @@
+_site/
+__pycache__/
+.DS_Store
+.env
+*.learningguitar.json
+private-libraries/
+/sources/
+work/
+*.pdf
+*.png
+*.mp3
+*.wav
+node_modules/
