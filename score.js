@@ -7,8 +7,12 @@ class ScoreRenderer{
   this.container=container;this.onSeek=onSeek;this.onRender=onRender;this.generation=0;this.currentBar=0;
   this.osmd=new opensheetmusicdisplay.OpenSheetMusicDisplay(container,{
    backend:'svg',autoResize:true,drawTitle:false,drawComposer:false,drawCredits:false,
-   drawPartNames:false,drawPartAbbreviations:false,drawMeasureNumbers:false,newSystemFromXML:true,stretchLastSystemLine:true,
-   useXMLMeasureNumbers:true,disableCursor:true,autoBeam:false,drawingParameters:'compacttight',
+   // Printed line/page breaks do not fit a responsive screen and may be
+   // incomplete in imported scores. Let OSMD flow the music to this width;
+   // keep a short final system at natural spacing instead of stretching it.
+   drawPartNames:false,drawPartAbbreviations:false,drawMeasureNumbers:false,
+   newSystemFromXML:false,newSystemFromNewPageInXML:false,newPageFromXML:false,stretchLastSystemLine:false,
+   useXMLMeasureNumbers:true,disableCursor:true,autoBeam:false,drawingParameters:'compact',
    fingeringInsideStafflines:false,onRender:()=>this.decorate()
   });
   this.osmd.EngravingRules.FingeringPositionFromXML=true;
@@ -24,6 +28,18 @@ class ScoreRenderer{
   try{
    const xml=new DOMParser().parseFromString(exercise.musicXml,'application/xml');
    if(xml.querySelector('parsererror'))throw Error('The score could not be read. Recompile this exercise’s MusicXML.');
+   // OSMD turns senza-misura into a visible 4/4. Let it synthesize its hidden
+   // fallback signature only in the display copy, preserving free time
+   // in the canonical XML and playback. Unmeasured system breaks are not bars.
+   for(const measure of xml.querySelectorAll('part > measure')){
+    const info=exercise.measures?.find(m=>String(m.number)===measure.getAttribute('number'));
+    if(!info?.freeTime)continue;
+    const time=measure.querySelector('attributes > time');
+    if(time?.querySelector('senza-misura'))time.remove();
+    if(!measure.querySelector('barline')){
+     const line=xml.createElement('barline'),style=xml.createElement('bar-style');line.setAttribute('location','right');style.textContent='none';line.append(style);measure.append(line);
+    }
+   }
    // Our accompaniment convention is lower=1, upper=2. OSMD positions rests
    // assuming upper=1, lower=2; swap only its display IDs to keep rests on staff.
    if(exercise.arrangement==='duet'){

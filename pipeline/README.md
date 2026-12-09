@@ -37,6 +37,23 @@ A successful timing check does not establish that every pitch matches the scan. 
 
 Run checks with `python3 -m unittest discover -s tests -p 'test_*.py'` and `node --test tests/*.test.js`. Browser checks are still needed for engraving quality. The older note-list pipeline below remains useful for controlled benchmarks and simple imports.
 
+### Private Book Two import
+
+`private_book.py` uses the approved Sol workflow with a separate source manifest, chapter plan, inventory, crop cache and result checkpoints under `work/noad-book-two/`. Its inventory covers 42 numbered exercises, the 120 Giuliani arpeggio studies and 31 named pieces. Four full-width system crops per transcription keep long pieces within the response budget; opening and neighboring systems supply context without becoming duplicate targets. Completed chunks are reused on retries. Repairs retain their original responses and validation history.
+
+```sh
+python3 pipeline/private_book.py status
+python3 pipeline/private_book.py transcribe --workers 4 --only SCORE_ID --round 2
+python3 pipeline/private_book.py repair --workers 4 --round 2
+python3 work/noad-book-two/finalize.py
+python3 pipeline/private_book.py export
+node work/noad-book-two/verify_library.js
+```
+
+Export requires all 193 results to validate and writes only `private-libraries/Noad-Book-II.learningguitar.json`. It does not publish to the app catalog. Import that file through **Your local libraries → Import library**. The private finalizer records source-reviewed tempo guidance, harmonic intervals and Recuerdos navigation. Source PDF, crops, model outputs and the pack remain outside `public-site/` and are ignored by Git.
+
+Unmeasured passages retain `senza-misura`; playback supplies an unaccented practice pulse. Ossia and cue notes stay in the engraving but are excluded from audio and MIDI. Ties resolve in musical time rather than XML voice-block order. A unique tied chord tone may continue in another voice; ambiguous matches still fail validation. A first-ending tie can return to an explicit stop at the repeat start, represented by the derived event's `tieToBeat`. The player sustains it only when that jump is taken. Triplet serialization is rounded to avoid negative near-zero onsets, and validation tolerates only sub-nanobeat float noise in older exports. These generic parser features do not add private repertoire to the public edition.
+
 ---
 
 # Legacy schema-2 ingestion and benchmarks

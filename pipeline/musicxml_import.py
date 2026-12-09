@@ -13,6 +13,47 @@ def num(node, name, default=0):
     value=node.findtext(name)
     return float(Fraction(value)) if value is not None else default
 
+def resolve_ties(events,track,measures=()):
+    """Resolve in musical time, independent of MusicXML's voice block order.
+
+    A stop in voice 1 may precede its earlier-in-time start in voice 3 in
+    the XML. Likewise, a later start must not overwrite an earlier pending
+    tie before another voice's stop has been visited.
+    """
+    ties={};out=[];errors=[]
+    stops=[dict(e) for e in events if 'stop' in e.get('_tieTypes',[])]
+    for e in sorted(events,key=lambda e:(e['beat'],0 if 'stop' in e.get('_tieTypes',[]) else 1,e['voice'])):
+        kinds=e.pop('_tieTypes',set());measure=e.pop('_measure',None)
+        key=(e['voice'],e['pitch']);tie_key=key;prior=ties.get(key)
+        if 'stop' in kinds:
+            if prior is None:
+                candidates=[(k,v) for k,v in ties.items() if k[1]==e['pitch'] and v['_notationOnly']==e['_notationOnly'] and abs(v['beat']+v['duration']-e['beat'])<=1e-5]
+                if len(candidates)==1:tie_key,prior=candidates[0]
+            if prior is None or abs(prior['beat']+prior['duration']-e['beat'])>1e-5:
+                errors.append(f'{track}, measure {measure}: unmatched or discontinuous tie');out.append(e)
+            else:prior['duration']+=e['duration'];e=prior
+            ties.pop(tie_key,None)
+        else:out.append(e)
+        if 'start' in kinds:
+            if key in ties:errors.append(f'{track}, measure {measure}: new tie starts before the previous tie closes')
+            ties[key]=e
+    # A first ending can tie back to the repeat's first note, whose stop is
+    # also reached linearly from the preceding section. Keep this explicit
+    # relation for the player instead of extending across the second ending.
+    if ties and measures:
+        order=repeat_order(measures);by_number={m['number']:m for m in measures}
+        for key,e in list(ties.items()):
+            targets=set()
+            for a,b in zip(order,order[1:]):
+                previous,destination=by_number[a],by_number[b]
+                boundary=previous['beat']+previous['duration']
+                if abs(boundary-e['beat']-e['duration'])>1e-5 or abs(boundary-destination['beat'])<1e-5:continue
+                candidates=[n for n in stops if n['pitch']==e['pitch'] and n['_notationOnly']==e['_notationOnly'] and abs(n['beat']-destination['beat'])<1e-5]
+                if len(candidates)==1:targets.add(destination['beat'])
+            if len(targets)==1:e['tieToBeat']=targets.pop();ties.pop(key)
+    if ties:errors.append(f'{track}: unclosed ties')
+    return out,errors
+
 def parse_score(xml, arrangement='solo'):
     if '<!ENTITY' in xml or '<!DOCTYPE' in xml:raise ValueError('MusicXML must omit external entities and DTD declarations')
     root=ET.fromstring(xml)
@@ -21,17 +62,22 @@ def parse_score(xml, arrangement='solo'):
     if len(parts)!=(1 if arrangement=='solo' else 2):raise ValueError('Use one MusicXML part per guitar/player')
     tracks={'melody':[],'bass':[]}; measures=[]; warnings=[]; errors=[]
     for pi,part in enumerate(parts):
-        track='melody' if pi==0 else 'bass'; divisions=1; sig={'numerator':4,'denominator':4}; offset=0; ties={}; active_endings=[]; grace={}
+        track='melody' if pi==0 else 'bass'; divisions=1; sig={'numerator':4,'denominator':4}; free_time=False; offset=0; active_endings=[]; grace={}; staff_types={}
         for mi,measure in enumerate(part.findall('measure')):
             attrs=measure.find('attributes')
             if attrs is not None:
                 divisions=num(attrs,'divisions',divisions)
                 if divisions<=0:raise ValueError('Divisions must be positive')
+                for details in attrs.findall('staff-details'):
+                    if details.find('staff-type') is not None:
+                        staff_types[details.get('number','1')]=details.findtext('staff-type')
                 time=attrs.find('time')
                 if time is not None:
-                    beats=time.findtext('beats','4'); denominator=int(time.findtext('beat-type','4'))
-                    if not re.fullmatch(r'\d+(\+\d+)*',beats):raise ValueError('Unsupported time signature: '+beats)
-                    sig={'numerator':sum(map(int,beats.split('+'))),'denominator':denominator}
+                    free_time=time.find('senza-misura') is not None
+                    if not free_time:
+                        beats=time.findtext('beats','4'); denominator=int(time.findtext('beat-type','4'))
+                        if not re.fullmatch(r'\d+(\+\d+)*',beats):raise ValueError('Unsupported time signature: '+beats)
+                        sig={'numerator':sum(map(int,beats.split('+'))),'denominator':denominator}
                 transpose=attrs.find('transpose')
                 if transpose is not None and (num(transpose,'chromatic')!=0 or num(transpose,'octave-change',-1)!=-1):
                     errors.append(f'{track}, measure {mi+1}: unexpected guitar transposition')
@@ -82,6 +128,12 @@ def parse_score(xml, arrangement='solo'):
                 fing=node.find('notations/technical/fingering')
                 finger=None if fing is None else {'text':fing.text or '', 'placement':fing.get('placement','above'),'kind':'shift' if (fing.text or '').startswith(('-','−')) else 'ordinary'}
                 e={'beat':offset+onset,'duration':duration,'pitch':pitch,'writtenPitch':written,'voice':voice,'velocity':(.82 if track=='melody' else .80) if voice==0 else .60,'fingering':finger}
+                # Ossia staves show an alternative realization, not another
+                # player. Validate and engrave their notes, but do not layer
+                # them over the main reading in audio/MIDI.
+                e['_notationOnly']=node.find('cue') is not None or staff_types.get(node.findtext('staff','1'))=='ossia'
+                if e['_notationOnly']:
+                    warnings.append('Ossia/cue notes retained in score; playback uses the main staff.')
                 if harmonic is not None:
                     if harmonic_shift is None and harmonic.find('sounding-pitch') is None:
                         warnings.append(f'{track}, measure {mi+1}: harmonic shown; audio uses the written pitch (check sounding octave)')
@@ -96,24 +148,15 @@ def parse_score(xml, arrangement='solo'):
                         cluster=grace.pop(voice); borrowed=min(.25,duration/4); each=borrowed/len(cluster)
                         for k,g in enumerate(cluster):g.update(beat=e['beat']+k*each,duration=each);local.append(g)
                         e['beat']+=borrowed;e['duration']-=borrowed
-                    tie_types={t.get('type') for t in node.findall('tie')}
-                    key=(voice,pitch)
-                    if 'stop' in tie_types:
-                        prior=ties.get(key)
-                        if prior is None or abs(prior['beat']+prior['duration']-e['beat'])>1e-5:
-                            errors.append(f'{track}, measure {mi+1}: unmatched or discontinuous tie')
-                            local.append(e)
-                        else:prior['duration']+=e['duration'];e=prior
-                        if 'start' not in tie_types:ties.pop(key,None)
-                    else:local.append(e)
-                    if 'start' in tie_types:ties[key]=e
+                    e['_tieTypes']={t.get('type') for t in node.findall('tie')};e['_measure']=mi+1
+                    local.append(e)
                     extent=max(extent,onset+duration)
                 if not chord and not is_grace:previous_onset=cursor;cursor+=duration
-            implicit=measure.get('implicit')=='yes'; pickup=mi==0 and extent<meter-1e-5 and (implicit or measure.get('number')=='0')
-            duration=extent if implicit or pickup else meter
-            if extent>meter+1e-5 and not implicit:errors.append(f'{track}, measure {mi+1}: {extent:g} beats exceeds {meter:g}')
+            implicit=measure.get('implicit')=='yes'; pickup=not free_time and mi==0 and extent<meter-1e-5 and (implicit or measure.get('number')=='0')
+            duration=extent if implicit or pickup or free_time else meter
+            if extent>meter+1e-5 and not implicit and not free_time:errors.append(f'{track}, measure {mi+1}: {extent:g} beats exceeds {meter:g}')
             if duration<=0:errors.append(f'{track}, measure {mi+1}: empty measure')
-            if extent<meter-1e-5 and not implicit:errors.append(f'{track}, measure {mi+1}: underfilled bar ({extent:g}/{meter:g}) needs explicit rests or implicit="yes"')
+            if extent<meter-1e-5 and not implicit and not free_time:errors.append(f'{track}, measure {mi+1}: underfilled bar ({extent:g}/{meter:g}) needs explicit rests or implicit="yes"')
             repeat_start=False;repeat_end=0;ending_stop=False
             for barline in measure.findall('barline'):
                 ending=barline.find('ending')
@@ -129,19 +172,29 @@ def parse_score(xml, arrangement='solo'):
                 for key in ['dacapo','dalsegno','tocoda','coda','segno','fine']:
                     if key in sound.attrib:navigation[key]=sound.get(key)
             info={'number':mi+1,'beat':offset,'duration':duration,'meter':meter,'timeSignature':copy.deepcopy(sig),'pickup':pickup,'repeatStart':repeat_start,'repeatEnd':repeat_end,'endings':active_endings[:],'navigation':navigation}
+            if free_time:info['freeTime']=True
             if pi==0:measures.append(info)
             elif mi>=len(measures) or any(abs(info[k]-measures[mi][k])>1e-5 for k in ['beat','duration']):errors.append(f'Accompaniment measure {mi+1} is not aligned with melody')
             tracks[track].extend(local);offset+=duration
             if ending_stop:active_endings=[]
         if grace:errors.append(f'{track}: grace notes without a following main note')
-        if ties:errors.append(f'{track}: unclosed ties')
+        tracks[track],tie_errors=resolve_ties(tracks[track],track,measures);errors.extend(tie_errors)
         if pi and len(part.findall('measure'))!=len(measures):errors.append('Parts have different measure counts')
     if not measures:raise ValueError('Empty MusicXML score')
+    # Triplet divisions followed by backup can leave a residual such as
+    # -1.8e-15 at the bar start. Canonical playback must serialize a true zero,
+    # not a negative event that a strict local-library importer rejects.
+    for m in measures:
+        for field in ['beat','duration','meter']:m[field]=round(m[field],12)
     pickup=measures[0]['duration'] if measures[0]['pickup'] else 0
     # Match the original app: bar 1 follows a negative-beat pickup bar 0.
-    for i,m in enumerate(measures):m['beat']-=pickup;m['number']=i if pickup else i+1
+    for i,m in enumerate(measures):m['beat']=round(m['beat']-pickup,12);m['number']=i if pickup else i+1
+    for track in tracks:
+        tracks[track]=[e for e in tracks[track] if not e.pop('_notationOnly',False)]
     for events in tracks.values():
-        for e in events:e['beat']-=pickup
+        for e in events:
+            e['beat']=round(e['beat']-pickup,12);e['duration']=round(e['duration'],12)
+            if 'tieToBeat' in e:e['tieToBeat']=round(e['tieToBeat']-pickup,12)
         events.sort(key=lambda e:(e['beat'],e['voice']))
     # Normalize MusicXML measure numbers for click-to-seek and retain all notation.
     for part in parts:
@@ -153,7 +206,7 @@ def parse_score(xml, arrangement='solo'):
     order=repeat_order(measures)
     if any('dacapo' in m['navigation'] or 'dalsegno' in m['navigation'] for m in measures) and not any('fine' in m['navigation'] or 'tocoda' in m['navigation'] for m in measures):
         warnings.append('D.C./D.S. has no encoded Fine or coda destination: playback takes written repeats, then returns once and continues to the end. Check the source for the intended stopping point.')
-    return {'tracks':tracks,'measures':measures,'playOrder':order,'pickupBeats':pickup,'measureCount':sum(not m['pickup'] for m in measures),'meter':measures[0]['meter'],'timeSignature':measures[0]['timeSignature'],'musicXml':ET.tostring(root,encoding='unicode'),'warnings':sorted(set(warnings)),'errors':errors}
+    return {'tracks':tracks,'measures':measures,'playOrder':order,'pickupBeats':pickup,'measureCount':sum(not m['pickup'] for m in measures),'meter':measures[0]['meter'],'timeSignature':measures[0]['timeSignature'],'musicXml':ET.tostring(root,encoding='unicode'),'warnings':sorted(set(warnings)),'errors':errors,**({'freeTime':True} if measures[0].get('freeTime') else {})}
 
 def repeat_order(measures):
     """Expand written repeats/endings and common D.C./D.S./coda navigation."""
@@ -177,7 +230,12 @@ def repeat_order(measures):
         if eligible and jumped and 'fine' in nav:break
         if eligible and jumped and 'tocoda' in nav:
             if nav['tocoda'] not in codas:raise ValueError('Missing coda destination')
-            i=codas[nav['tocoda']];continue
+            i=codas[nav['tocoda']]
+            # A coda can itself be a later numbered ending (e.g. a third
+            # ending reached only after D.C.). Its explicit destination wins
+            # over the first-pass counter used on the no-repeats return.
+            if measures[i]['endings']:current_pass=measures[i]['endings'][0]
+            continue
         if m['repeatEnd'] and not jumped:
             times=m['repeatEnd'];p=passes.get(i,1)
             if p<times:
@@ -203,9 +261,18 @@ def canonical(result,job):
 def validate_import(ex):
     try:
         p=parse_score(ex['musicXml'],ex['arrangement']);errors=p['errors']
-        if p['tracks']!=ex['tracks']:errors.append('Playback differs from the canonical MusicXML')
+        # Older libraries stored raw floating-point triplet arithmetic. Accept
+        # sub-nanobeat serialization noise, while keeping pitches, voices and
+        # all other musical fields exact.
+        def same(a,b,key=None):
+            if isinstance(a,dict) and isinstance(b,dict):return a.keys()==b.keys() and all(same(v,b[k],k) for k,v in a.items())
+            if isinstance(a,list) and isinstance(b,list):return len(a)==len(b) and all(same(x,y) for x,y in zip(a,b))
+            if key in ['beat','duration','meter','pickupBeats'] and isinstance(a,(int,float)) and isinstance(b,(int,float)):return abs(a-b)<1e-9
+            return a==b
+        def ordered(tracks):return {k:sorted(events,key=lambda e:(round(e['beat'],9),e['voice'])) for k,events in tracks.items()}
+        if not same(ordered(p['tracks']),ordered(ex['tracks'])):errors.append('Playback differs from the canonical MusicXML')
         for field in ['measureCount','pickupBeats','measures','playOrder']:
-            if p[field]!=ex[field]:errors.append('MusicXML-derived '+field+' differs')
+            if not same(p[field],ex[field],field):errors.append('MusicXML-derived '+field+' differs')
         if not re.fullmatch(r'[a-z0-9][a-z0-9-]*',ex['id']):errors.append('Unsafe id')
         return errors
     except (ValueError,KeyError,TypeError,ET.ParseError,IndexError) as e:return [str(e)]

@@ -21,9 +21,12 @@ function makeStructuredCycle(ex,options={}){
    const heldAcrossStart=newPhrase&&note.beat<segment.beat&&note.beat+note.duration>segment.beat;
    if(note.pitch===null||note.beat<segment.beat-.00001&&!heldAcrossStart||note.beat>=segment.beat+segment.duration-.00001)continue;
    const onset=heldAcrossStart?segment.beat:note.beat;
-   events.push({...note,offset:segment.offset+onset-segment.beat,duration:Math.min(note.beat+note.duration,continuousEnd)-onset,track,id:`${track}-${index}-${si}`});
+   const offset=segment.offset+onset-segment.beat,duration=Math.min(note.beat+note.duration,continuousEnd)-onset;
+   const tied=previous&&newPhrase&&Math.abs(onset-segment.beat)<.00001?events.find(e=>e.track===track&&e.pitch===note.pitch&&Number.isFinite(e.tieToBeat)&&Math.abs(e.tieToBeat-segment.beat)<.00001&&Math.abs(e.offset+e.duration-offset)<.00001):null;
+   if(tied)tied.duration+=duration;
+   else events.push({...note,offset,duration,track,id:`${track}-${index}-${si}`});
   }
-  if(segment.number!==0)for(let beat=0;beat<segment.duration-.00001;beat+=4/segment.timeSignature.denominator)events.push({offset:segment.offset+beat,duration:.10,track:'click',pitch:0,velocity:1,accent:beat===0,id:`click-${si}-${beat}`});
+  if(segment.number!==0)for(let beat=0;beat<segment.duration-.00001;beat+=4/segment.timeSignature.denominator)events.push({offset:segment.offset+beat,duration:.10,track:'click',pitch:0,velocity:1,accent:!segment.freeTime&&beat===0,id:`click-${si}-${beat}`});
  }
  for(let beat=0;beat<lead-.00001;beat+=pulse)events.push({offset:beat,duration:.10,track:'click',pitch:0,velocity:1,accent:(meter-lead+beat)%meter===0,id:`count-${beat}`});
  if(ex.coalesceUnisons){const seen=new Map();for(let i=events.length-1;i>=0;i--){const e=events[i];if(e.track==='click')continue;const key=`${e.track}:${e.offset}:${e.pitch}`;if(seen.has(key)){const keep=seen.get(key);keep.duration=Math.max(keep.duration,e.duration);keep.velocity=Math.max(keep.velocity,e.velocity);events.splice(i,1);}else seen.set(key,e);}}
@@ -76,7 +79,7 @@ class Transport{
   if(this.cycle.segments){
    const countIn=pos<this.cycle.lead&&!this.complete,segment=this.complete?this.cycle.segments.at(-1):this.cycle.segments.find(s=>pos>=s.offset&&pos<s.offset+s.duration);
    const scoreBeat=segment?segment.beat+(this.complete?segment.duration-.001:pos-segment.offset):this.cycle.start+pos-this.cycle.lead;
-   return{global,pass,countIn,scoreBeat,beat:countIn?Math.floor(pos/this.cycle.pulse)+1:Math.floor((scoreBeat-(segment?.beat||0))/(4/(segment?.timeSignature.denominator||4)))+1,bar:countIn?0:segment?.number||1,timeSignature:segment?.timeSignature||this.ex.timeSignature,progress:this.complete?1:pos/this.cycle.length,playing:this.playing,complete:this.complete};
+   return{global,pass,countIn,scoreBeat,freeTime:!countIn&&segment?.freeTime===true,beat:countIn?Math.floor(pos/this.cycle.pulse)+1:Math.floor((scoreBeat-(segment?.beat||0))/(4/(segment?.timeSignature.denominator||4)))+1,bar:countIn?0:segment?.number||1,timeSignature:segment?.timeSignature||this.ex.timeSignature,progress:this.complete?1:pos/this.cycle.length,playing:this.playing,complete:this.complete};
   }
   const countIn=pos<this.cycle.lead&&!this.complete,scoreBeat=this.complete?this.cycle.end-.001:this.cycle.start+pos-this.cycle.lead;
   return {global,pass,countIn,scoreBeat,beat:countIn?Math.floor(pos/this.cycle.pulse)+1:Math.floor(((scoreBeat%this.cycle.meter+this.cycle.meter)%this.cycle.meter)/this.cycle.pulse)+1,bar:countIn?0:Math.floor(scoreBeat/this.cycle.meter)+1,progress:this.complete?1:pos/this.cycle.length,playing:this.playing,complete:this.complete};

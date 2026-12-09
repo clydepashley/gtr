@@ -2,10 +2,29 @@
 'use strict';
 const $=id=>document.getElementById(id),baseCatalog=window.LG_CATALOG.exercises,catalog=[...baseCatalog],audio=new LG.AudioSystem(),localStore=new LG_LOCAL.Store(),localPacks=new Map();let saved={};try{saved=JSON.parse(localStorage.getItem('learning-guitar-v1')||'{}');}catch{}
 if(window.LG_CATALOG.publicEdition&&!saved.tracks)audio.settings.melody.on=true;
-const state={exercise:null,transport:null,fingering:saved.fingering||{},selected:saved.selected||catalog[0].id,chapterOpen:saved.chapterOpen||{},searchOpen:{},request:0};const cache=new Map(),pending=new Map();
+const state={exercise:null,transport:null,fingering:saved.fingering||{},selected:saved.selected||catalog[0].id,bookOpen:saved.bookOpen||{},chapterOpen:saved.chapterOpen||{},searchBookOpen:{},searchOpen:{},request:0};const cache=new Map(),pending=new Map();
 const chapterIndex=new Map((window.LG_CATALOG.chapters||[]).map(chapter=>[chapter.id,chapter]));
-const chapterGroups=new Map();
-function rebuildChapters(){chapterGroups.clear();for(const meta of catalog){const id=meta.chapterId||`other-${meta.bookId}`;if(!chapterGroups.has(id))chapterGroups.set(id,{...(chapterIndex.get(id)||{id,title:'Other exercises'}),exercises:[]});chapterGroups.get(id).exercises.push(meta);}}
+const bookGroups=new Map();
+function bookKey(meta){return meta.localLibraryId?`local-${meta.localLibraryId}`:`built-in-${meta.bookId||'guitar-studies'}`;}
+function rebuildChapters(){
+ bookGroups.clear();
+ for(const meta of catalog){
+  const bookId=bookKey(meta);
+  if(!bookGroups.has(bookId)){
+   const title=meta.localLibraryId?localPacks.get(meta.localLibraryId).title:(window.LG_CATALOG.books||[]).find(book=>book.id===meta.bookId)?.title||(meta.bookId==='public-domain'?'Public-domain pieces':'Guitar studies');
+   bookGroups.set(bookId,{id:bookId,title,chapters:new Map()});
+  }
+  const book=bookGroups.get(bookId),id=meta.chapterId||`other-${meta.bookId}`;
+  if(!book.chapters.has(id)){
+   const chapter={...(chapterIndex.get(id)||{id,title:'Other exercises'}),exercises:[]};
+   // Imported chapter titles already carry the library name. The new book
+   // heading supplies it once, leaving room for the chapter's own title.
+   if(meta.localLibraryId){const prefix=book.title+' · ';if(chapter.title.startsWith(prefix))chapter.title=chapter.title.slice(prefix.length);else if(chapter.title===book.title)chapter.title='Other exercises';}
+   book.chapters.set(id,chapter);
+  }
+  book.chapters.get(id).exercises.push(meta);
+ }
+}
 rebuildChapters();
 function refreshLocalLibraries(){
  for(const meta of catalog.filter(m=>m.localLibraryId))cache.delete(meta.id);
@@ -28,27 +47,37 @@ async function importLocalFile(file){
   if(file.size>LG_LOCAL.MAX_BYTES)throw Error('Library files must be smaller than 32 MB.');
   const pack=LG_LOCAL.parse(await file.text());
   await localStore.save(pack);localPacks.set(pack.id,pack);refreshLocalLibraries();
-  $('search').value='';state.searchOpen={};await select(LG_LOCAL.mount(pack).exercises[0].id);
+  $('search').value='';state.searchBookOpen={};state.searchOpen={};await select(LG_LOCAL.mount(pack).exercises[0].id);
   $('import-status').textContent=`${pack.title}: ${pack.exercises.length} scores saved in this browser. Nothing was uploaded.`;
  }catch(error){$('import-status').textContent=error.message||'The library could not be imported.';}
  finally{$('import-library').disabled=false;$('library-file').value='';}
 }
 window.LG_REGISTER=exercise=>{cache.set(exercise.id,exercise);pending.get(exercise.id)?.resolve(exercise);pending.delete(exercise.id);};
 function load(meta){if(cache.has(meta.id))return Promise.resolve(cache.get(meta.id));if(pending.has(meta.id))return pending.get(meta.id).promise;let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});pending.set(meta.id,{promise,resolve,reject});const script=document.createElement('script');script.src=meta.file;script.onerror=()=>{pending.delete(meta.id);script.remove();reject(Error('Could not load this exercise. Keep the data and assets folders next to index.html.'));};document.head.append(script);return promise;}
-function save(){try{localStorage.setItem('learning-guitar-v1',JSON.stringify({selected:state.selected,fingering:state.fingering,chapterOpen:state.chapterOpen,bpm:+$('bpm').value,tracks:audio.settings,repeats:$('repeats').value,countIn:$('count-in').checked}));}catch{}}
+function save(){try{localStorage.setItem('learning-guitar-v1',JSON.stringify({selected:state.selected,fingering:state.fingering,bookOpen:state.bookOpen,chapterOpen:state.chapterOpen,bpm:+$('bpm').value,tracks:audio.settings,repeats:$('repeats').value,countIn:$('count-in').checked}));}catch{}}
 function fail(error){$('error').textContent=error.message||String(error);$('error').hidden=false;}
 function options(){return{first:+$('from-bar').value,last:+$('to-bar').value,countIn:$('count-in').checked,repeats:+$('repeats').value};}
 function tempo(value){const bpm=Math.max(30,Math.min(200,Math.round(Number(value)||80)));$('bpm').value=bpm;$('tempo-slider').value=bpm;state.transport?.setTempo(bpm);save();}
 function renderLibrary(){
  const query=$('search').value.toLowerCase().trim(),list=$('exercise-list'),scrollTop=list.scrollTop;
  list.replaceChildren();let visible=0;
- for(const chapter of chapterGroups.values()){
-  const exercises=chapter.exercises.filter(meta=>`${meta.number} ${meta.title} ${meta.subtitle} ${meta.key} Lesson ${chapter.number||''} ${chapter.title}`.toLowerCase().includes(query));
-  if(!exercises.length)continue;
-  visible+=exercises.length;
+ for(const book of bookGroups.values()){
+  const matches=[...book.chapters.values()].map(chapter=>({chapter,exercises:chapter.exercises.filter(meta=>`${book.title} ${meta.number} ${meta.title} ${meta.subtitle} ${meta.key} Lesson ${chapter.number||''} ${chapter.title}`.toLowerCase().includes(query))})).filter(match=>match.exercises.length);
+  if(!matches.length)continue;
+  const count=matches.reduce((sum,match)=>sum+match.exercises.length,0),selected=[...book.chapters.values()].some(chapter=>chapter.exercises.some(meta=>meta.id===state.selected));
+  visible+=count;
+  const group=document.createElement('section'),heading=document.createElement('h3'),toggle=document.createElement('button'),title=document.createElement('span'),badge=document.createElement('span'),chapters=document.createElement('div');
+  group.className='book-group'+(selected?' contains-current':'');group.dataset.book=book.id;
+  toggle.type='button';toggle.className='book-toggle';toggle.id=`book-heading-${book.id}`;toggle.setAttribute('aria-controls',`book-chapters-${book.id}`);
+  title.className='book-title';title.textContent=book.title;badge.className='chapter-count';badge.textContent=count;badge.setAttribute('aria-label',`${count} ${count===1?'score':'scores'}`);toggle.append(title,badge);
+  chapters.id=`book-chapters-${book.id}`;chapters.className='book-chapters';chapters.setAttribute('aria-labelledby',toggle.id);
+  const setOpen=open=>{toggle.setAttribute('aria-expanded',String(open));chapters.hidden=!open;};
+  setOpen(query?(state.searchBookOpen[book.id]??true):(state.bookOpen[book.id]??selected));
+  toggle.onclick=()=>{const open=toggle.getAttribute('aria-expanded')!=='true';(query?state.searchBookOpen:state.bookOpen)[book.id]=open;setOpen(open);save();};
+  for(const {chapter,exercises} of matches){
   const selected=chapter.exercises.some(meta=>meta.id===state.selected);
   const section=document.createElement('section');section.className='chapter-group'+(selected?' contains-current':'');section.dataset.chapter=chapter.id;
-  const heading=document.createElement('h3'),toggle=document.createElement('button'),label=document.createElement('span'),title=document.createElement('span'),count=document.createElement('span'),items=document.createElement('div');
+  const heading=document.createElement('h4'),toggle=document.createElement('button'),label=document.createElement('span'),title=document.createElement('span'),count=document.createElement('span'),items=document.createElement('div');
   toggle.type='button';toggle.className='chapter-toggle';toggle.id=`heading-${chapter.id}`;toggle.setAttribute('aria-controls',`items-${chapter.id}`);
   if(chapter.number){const lesson=document.createElement('small');lesson.textContent=`Lesson ${chapter.number}`;label.append(lesson);}
   title.textContent=chapter.title;label.className='chapter-title';label.append(title);count.className='chapter-count';count.textContent=exercises.length;count.setAttribute('aria-label',`${exercises.length} ${exercises.length===1?'score':'scores'}`);toggle.append(label,count);
@@ -59,21 +88,24 @@ function renderLibrary(){
   for(const meta of exercises){
    const button=document.createElement('button');button.type='button';button.className='exercise-link'+(meta.id===state.selected?' active':'');button.dataset.id=meta.id;button.setAttribute('aria-current',meta.id===state.selected?'page':'false');
    const num=document.createElement('span');num.className='number';num.textContent=meta.displayNumber||'♪';
-   const desc=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=meta.title;small.textContent=`${meta.key} · ${meta.timeSignature.numerator}/${meta.timeSignature.denominator} · ${meta.measureCount} bars`;desc.append(strong,small);button.append(num,desc);button.onclick=()=>select(meta.id);items.append(button);
+   const desc=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=meta.title;small.textContent=`${meta.key} · ${meta.freeTime?'Free-time opening':meta.timeSignature.numerator+'/'+meta.timeSignature.denominator} · ${meta.measureCount} ${meta.freeTime?'sections/bars':'bars'}`;desc.append(strong,small);button.append(num,desc);button.onclick=()=>select(meta.id);items.append(button);
   }
-  heading.append(toggle);section.append(heading,items);list.append(section);
+  heading.append(toggle);section.append(heading,items);chapters.append(section);
+  }
+  heading.append(toggle);group.append(heading,chapters);list.append(group);
  }
  list.scrollTop=scrollTop;$('library-count').textContent=catalog.length;$('no-results').hidden=visible>0;
  $('expand-chapters').disabled=$('collapse-chapters').disabled=visible===0;
 }
 function setAllChapters(open){
- const target=$('search').value.trim()?state.searchOpen:state.chapterOpen;
+ const searching=$('search').value.trim(),target=searching?state.searchOpen:state.chapterOpen,books=searching?state.searchBookOpen:state.bookOpen;
+ for(const book of document.querySelectorAll('.book-group'))books[book.dataset.book]=open;
  for(const chapter of document.querySelectorAll('.chapter-group'))target[chapter.dataset.chapter]=open;
  renderLibrary();save();
 }
 function revealSelectedExercise(){
  const list=$('exercise-list'),active=list.querySelector('.exercise-link.active');if(!active)return;
- const target=active.closest('.chapter-items').hidden?active.closest('.chapter-group').querySelector('.chapter-toggle'):active;
+ const target=active.closest('.book-chapters').hidden?active.closest('.book-group').querySelector('.book-toggle'):active.closest('.chapter-items').hidden?active.closest('.chapter-group').querySelector('.chapter-toggle'):active;
  const bounds=list.getBoundingClientRect(),item=target.getBoundingClientRect();
  if(item.top<bounds.top||item.bottom>bounds.bottom)list.scrollTop+=item.top-bounds.top-12;
 }
@@ -110,7 +142,7 @@ function updateTrackLabels(){
  $('bass-track').hidden=solo;
  $('bass-label').textContent=state.exercise.accompanimentLabel||'Bass line';
  $('toggle-bass').disabled=solo;$('volume-bass').disabled=solo;
- $('exercise-tip').textContent=solo?'Play every note on the single staff. Switch on Guitar part to hear the complete exercise.':state.exercise.pickupBeats?'The pickup plays at the end of the count-in, before bar 1.':`Count ${Array.from({length:state.exercise.timeSignature.numerator},(_,i)=>i+1).join(', ')}, then begin. Switch on the melody whenever you want a reference.`;
+ $('exercise-tip').textContent=state.exercise.freeTime?'The opening is unmeasured. The metronome provides a steady practice pulse; switch it off to practise freely.':solo?'Play every note on the single staff. Switch on Guitar part to hear the complete exercise.':state.exercise.pickupBeats?'The pickup plays at the end of the count-in, before bar 1.':`Count ${Array.from({length:state.exercise.timeSignature.numerator},(_,i)=>i+1).join(', ')}, then begin. Switch on the melody whenever you want a reference.`;
 }
 function renderSourceReview(){
  const ex=state.exercise,issues=ex.quality?.issues||[],imported=ex.quality?.status==='validated';
@@ -151,7 +183,7 @@ function renderBookTempo(){
   row.append(instruction,sources);container.append(row);
  }
 }
-async function select(id,{reveal=true}={}){const meta=catalog.find(e=>e.id===id)||catalog[0],request=++state.request;playback.cancel();state.transport?.pause();state.exercise=null;$('book-tempo').hidden=true;$('play').disabled=true;state.pendingSeek=null;state.selected=meta.id;if(reveal){const chapterId=meta.chapterId||`other-${meta.bookId}`;state.chapterOpen[chapterId]=true;state.searchOpen[chapterId]=true;}renderLibrary();revealSelectedExercise();try{const ex=await load(meta);if(request!==state.request)return;state.exercise=ex;$('play').disabled=false;$('error').hidden=true;$('exercise-title').textContent=ex.title;$('exercise-subtitle').replaceChildren();const pieces=[ex.subtitle,ex.key,`${ex.timeSignature.numerator}/${ex.timeSignature.denominator}`,`${ex.measureCount} bars`];pieces.forEach((v,i)=>{if(i){const sep=document.createElement('span');sep.className='meta-divider';sep.textContent='·';$('exercise-subtitle').append(sep);}$('exercise-subtitle').append(document.createTextNode(v));});$('from-bar').value=1;$('to-bar').value=ex.measureCount;$('from-bar').max=ex.measureCount;$('to-bar').max=ex.measureCount;$('beat-lights').replaceChildren(...Array.from({length:ex.timeSignature.numerator},()=>document.createElement('span')));$('exercise-tip').textContent=ex.pickupBeats?'The pickup plays at the end of the count-in, before bar 1.':`Count ${Array.from({length:ex.timeSignature.numerator},(_,i)=>i+1).join(', ')}, then begin. Switch on the melody whenever you want a reference.`;const index=catalog.indexOf(meta);$('previous').disabled=index===0;$('next').disabled=index===catalog.length-1;configure();updateTrackLabels();renderSourceReview();renderBookTempo();renderScore();save();updateStatus();}catch(e){fail(e);}}
+async function select(id,{reveal=true}={}){const meta=catalog.find(e=>e.id===id)||catalog[0],request=++state.request;playback.cancel();state.transport?.pause();state.exercise=null;$('book-tempo').hidden=true;$('play').disabled=true;state.pendingSeek=null;state.selected=meta.id;if(reveal){const bookId=bookKey(meta),chapterId=meta.chapterId||`other-${meta.bookId}`;state.bookOpen[bookId]=true;state.searchBookOpen[bookId]=true;state.chapterOpen[chapterId]=true;state.searchOpen[chapterId]=true;}renderLibrary();revealSelectedExercise();try{const ex=await load(meta);if(request!==state.request)return;state.exercise=ex;$('play').disabled=false;$('error').hidden=true;$('exercise-title').textContent=ex.title;$('exercise-subtitle').replaceChildren();const pieces=[ex.subtitle,ex.key,ex.freeTime?'Free-time opening':`${ex.timeSignature.numerator}/${ex.timeSignature.denominator}`,`${ex.measureCount} ${ex.freeTime?'sections/bars':'bars'}`];pieces.forEach((v,i)=>{if(i){const sep=document.createElement('span');sep.className='meta-divider';sep.textContent='·';$('exercise-subtitle').append(sep);}$('exercise-subtitle').append(document.createTextNode(v));});$('from-bar').value=1;$('to-bar').value=ex.measureCount;$('from-bar').max=ex.measureCount;$('to-bar').max=ex.measureCount;$('beat-lights').replaceChildren(...Array.from({length:ex.timeSignature.numerator},()=>document.createElement('span')));$('exercise-tip').textContent=ex.pickupBeats?'The pickup plays at the end of the count-in, before bar 1.':`Count ${Array.from({length:ex.timeSignature.numerator},(_,i)=>i+1).join(', ')}, then begin. Switch on the melody whenever you want a reference.`;const index=catalog.indexOf(meta);$('previous').disabled=index===0;$('next').disabled=index===catalog.length-1;configure();updateTrackLabels();renderSourceReview();renderBookTempo();renderScore();save();updateStatus();}catch(e){fail(e);}}
 function configure(){playback.cancel();state.transport?.pause();state.pendingSeek=null;if(state.transport&&state.exercise){state.transport.configure(state.exercise,options());state.transport.setTempo(+$('bpm').value);}updateStatus();save();}
 function togglePlay(){if(!state.exercise)return; $('error').hidden=true;return playback.toggle();}
 let lastBar=-1,lastSystem=-1;
@@ -161,12 +193,12 @@ function updateStatus(){const ex=state.exercise;if(!ex)return;const transport=st
   $('play-icon').setAttribute('d',playing||playback.pending?'M7 5h4v14H7zM14 5h4v14h-4z':'M8 5v14l11-7z');
  }
 
- const started=status&&(status.global>0||playing);if(playback.pending){$('position').textContent='Starting audio…';$('pass-status').textContent='Click again to cancel.';}else if(status?.complete){$('position').textContent='Practice complete';$('pass-status').textContent=`${transport.repeats} ${transport.repeats===1?'pass':'passes'} · Nicely done.`;}else if(started){$('position').textContent=status.countIn?`Count in · ${status.beat}`:`Bar ${status.bar} of ${ex.measureCount}`;$('pass-status').textContent=`${playing?'Playing':'Paused'} · Pass ${status.pass}${transport.repeats?' of '+transport.repeats:''}${status.countIn&&ex.pickupBeats&&status.beat===ex.meter?' · Melody pickup':''}`;}else if(state.pendingSeek!=null){$('position').textContent=`Bar ${LG.measureAt(ex,state.pendingSeek).number} of ${ex.measureCount}`;$('pass-status').textContent='Ready to start here.';}else{$('position').textContent='Ready when you are';$('pass-status').textContent=ex.pickupBeats?'The pickup plays at the end of the count-in.':`${ex.timeSignature.numerator} clicks, then begin.`;}
- const beatCount=status?.timeSignature?.numerator||ex.timeSignature.numerator;if($('beat-lights').children.length!==beatCount)$('beat-lights').replaceChildren(...Array.from({length:beatCount},()=>document.createElement('span')));
- $('progress-fill').style.width=`${status?status.progress*100:0}%`;const secs=status?Math.floor(status.global*60/(+$('bpm').value)):0;$('elapsed').textContent=`${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')}`;[...$('beat-lights').children].forEach((el,i)=>el.classList.toggle('current',started&&!status.complete&&i===status.beat-1));const current=status&&!status.countIn&&started?status.bar:state.pendingSeek!=null?LG.measureAt(ex,state.pendingSeek).number:0;
+ const started=status&&(status.global>0||playing);if(playback.pending){$('position').textContent='Starting audio…';$('pass-status').textContent='Click again to cancel.';}else if(status?.complete){$('position').textContent='Practice complete';$('pass-status').textContent=`${transport.repeats} ${transport.repeats===1?'pass':'passes'} · Nicely done.`;}else if(started){$('position').textContent=status.countIn?`Count in · ${status.beat}`:`${status.freeTime?'Section':'Bar'} ${status.bar} of ${ex.measureCount}`;$('pass-status').textContent=`${playing?'Playing':'Paused'} · Pass ${status.pass}${transport.repeats?' of '+transport.repeats:''}${status.countIn&&ex.pickupBeats&&status.beat===ex.meter?' · Melody pickup':''}`;}else if(state.pendingSeek!=null){$('position').textContent=`Bar ${LG.measureAt(ex,state.pendingSeek).number} of ${ex.measureCount}`;$('pass-status').textContent='Ready to start here.';}else{$('position').textContent='Ready when you are';$('pass-status').textContent=ex.pickupBeats?'The pickup plays at the end of the count-in.':`${ex.timeSignature.numerator} clicks, then begin.`;}
+ const beatCount=status?.freeTime?1:status?.timeSignature?.numerator||ex.timeSignature.numerator;if($('beat-lights').children.length!==beatCount)$('beat-lights').replaceChildren(...Array.from({length:beatCount},()=>document.createElement('span')));
+ $('progress-fill').style.width=`${status?status.progress*100:0}%`;const secs=status?Math.floor(status.global*60/(+$('bpm').value)):0;$('elapsed').textContent=`${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')}`;[...$('beat-lights').children].forEach((el,i)=>el.classList.toggle('current',started&&!status.complete&&(status.freeTime?i===0&&((status.scoreBeat%1+1)%1)<.35:i===status.beat-1)));const current=status&&!status.countIn&&started?status.bar:state.pendingSeek!=null?LG.measureAt(ex,state.pendingSeek).number:0;
  if(current!==lastBar){scoreRenderer.highlight(current);lastBar=current;}
 }
-$('play').onclick=togglePlay;$('restart').onclick=()=>{playback.cancel();state.pendingSeek=null;state.transport?.restart();updateStatus();};$('bpm').onchange=e=>tempo(e.target.value);$('tempo-slider').oninput=e=>tempo(e.target.value);$('slower').onclick=()=>tempo(+$('bpm').value-1);$('faster').onclick=()=>tempo(+$('bpm').value+1);$('search').oninput=()=>{state.searchOpen={};renderLibrary();};$('expand-chapters').onclick=()=>setAllChapters(true);$('collapse-chapters').onclick=()=>setAllChapters(false);
+$('play').onclick=togglePlay;$('restart').onclick=()=>{playback.cancel();state.pendingSeek=null;state.transport?.restart();updateStatus();};$('bpm').onchange=e=>tempo(e.target.value);$('tempo-slider').oninput=e=>tempo(e.target.value);$('slower').onclick=()=>tempo(+$('bpm').value-1);$('faster').onclick=()=>tempo(+$('bpm').value+1);$('search').oninput=()=>{state.searchBookOpen={};state.searchOpen={};renderLibrary();};$('expand-chapters').onclick=()=>setAllChapters(true);$('collapse-chapters').onclick=()=>setAllChapters(false);
 for(const track of ['melody','bass','click']){if(saved.tracks?.[track])audio.settings[track]=saved.tracks[track];$(`toggle-${track}`).checked=audio.settings[track].on;$(`volume-${track}`).value=audio.settings[track].volume*100;const update=()=>{const on=$(`toggle-${track}`).checked,volume=+$(`volume-${track}`).value/100;audio.setTrack(track,on,volume);$(`toggle-${track}`).closest('.track').classList.toggle('muted',!on);save();};$(`toggle-${track}`).onchange=update;$(`volume-${track}`).oninput=update;update();}
 document.querySelectorAll('input[name=fingering]').forEach(input=>input.onchange=()=>{state.fingering[state.selected]=input.value;renderScore();save();});$('count-in').onchange=configure;$('repeats').onchange=configure;
 for(const id of ['from-bar','to-bar'])$(id).onchange=()=>{const max=state.exercise.measureCount;let a=Math.max(1,Math.min(max,Math.round(+$('from-bar').value)||1)),b=Math.max(1,Math.min(max,Math.round(+$('to-bar').value)||max));if(a>b){if(id==='from-bar')b=a;else a=b;}$('from-bar').value=a;$('to-bar').value=b;configure();};$('whole-exercise').onclick=()=>{$('from-bar').value=1;$('to-bar').value=state.exercise.measureCount;configure();};
